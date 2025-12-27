@@ -1,10 +1,13 @@
-model = "autogen_simple_model"; 
+model = "autogen_model"; 
+file = fullfile(pwd, "excel_sheet.xlsx");
+
 if bdIsLoaded(model);close_system(model, 0); end
 open_system(model);
 load_system(model);
 
-open_system(model);
-sim(model);
-set_param(model + "/Constant1", "Value", "5");
-set_param(model + "/Constant2", "Value", "3");
+val = readtable(file);
+c1 = val.constant1(1);
+c2 = val.constant2(1);
+set_param(model + "/Constant1_1", "Value", num2str(c1));
+set_param(model + "/Constant2_1", "Value", num2str(c2));
 sim(model);
