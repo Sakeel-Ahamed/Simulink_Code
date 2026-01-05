@@ -1,0 +1,41 @@
+model = "fullCANModel";
+file = "details.xlsx";
+
+load_system(model);
+blocks = find_system(model);
+blocks = blocks(2:end);   % remove model itself
+numBlocks = numel(blocks);
+
+% Preallocate storage
+blockNames = strings(numBlocks,1);
+positions  = zeros(numBlocks,4);
+
+types = strings(numBlocks, 1);
+
+for i=1:numBlocks
+    blockNames(i) = blocks{i};
+    positions(i, :) = get_param(blocks{i}, "Position");
+
+    % if Data Type Conversion block, record its output data type
+    blockType = get_param(blocks{i}, "BlockType");
+
+    if strcmp(blockType, "DataTypeConversion")
+        types(i) = string(get_param(blocks{i}, "OutDataTypeStr"));
+
+    elseif strcmp(blockType, "ArithShift")
+        types(i) = string(get_param(blocks{i}, "Number"));
+
+    else
+        types(i) = "";  % keep blank for other blocks
+    end
+
+end
+
+%Write to excel
+T = table( ...
+    blockNames, ...
+    positions(:, 1), positions(:, 2), positions(:, 3), positions(:, 4),...
+    types, ...
+    'VariableNames', ["BlockName", "x1", "y1", "x2", "y2", "type"]);
+
+writetable(T, file, "Sheet", "BlockDetails", "WriteMode", "overwrite");
