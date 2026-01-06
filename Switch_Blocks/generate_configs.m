@@ -30,12 +30,27 @@ function insert_wrappers_auto()
         wrapName = "Wrap_" + p;
         wrapPath = mdl + "/" + wrapName;
 
-        add_block("simulink/Ports & Subsystems/Subsystem", wrapPath);
-        wrapPH = get_param(wrapPath, "Position");
-        x = wrapPH(1);
-        y = wrapPH(2);
+        % Create wrapper subsystem block
+        wrapName = "Wrap_" + p;
+        wrapPath = mdl + "/" + wrapName;
         
-        set_param(wrapPath, "Position", [x y x+35 y+25]);
+        add_block("simulink/Ports & Subsystems/Subsystem", wrapPath);
+        
+        % --- NEW: place wrapper near the SOURCE block (Constant)
+        srcBlkH   = get_param(srcPortH, "Parent");
+        srcBlk    = string(getfullname(srcBlkH));
+        srcPos    = get_param(srcBlk, "Position");      % [x1 y1 x2 y2]
+        
+        wrapW = 35;
+        wrapH = 25;
+        
+        gapX = 20;                                      % horizontal gap from source block
+        x1 = srcPos(3) + gapX;                           % just to the right of source block
+        yMid = round((srcPos(2) + srcPos(4))/2);         % vertical centre of source block
+        y1 = yMid - round(wrapH/2);
+        
+        set_param(wrapPath, "Position", [x1 y1 x1+wrapW y1+wrapH]);
+
 
 
         % Build contents inside wrapper (switch logic)
