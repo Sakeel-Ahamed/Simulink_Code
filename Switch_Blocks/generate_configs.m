@@ -1,117 +1,106 @@
-function insert_wrappers_auto()
+model = "fullModel";
+subsystem = '/Mux_00';
+workingSS = model + subsystem;
+ConnectedSS = workingSS + subsystem;
 
-    mdl = "fullModel";        % your model
-    load_system(mdl);
-    open_system(mdl);
+load_system(model);
+open_system(model);
 
-    % Pick the big subsystem explicitly (recommended)
-    bigSS = mdl + "/Subsystem";   % <-- change this
-    bigPH = get_param(bigSS, "PortHandles");
-    inPorts = bigPH.Inport;
-
-    for p = 1:numel(inPorts)
-
-        lh = get_param(inPorts(p), "Line");
-        if lh == -1
-            continue
-        end
-
-        srcPortH = get_param(lh, "SrcPortHandle");
-        dstPortH = inPorts(p);               % the exact destination inport handle we care about
-
-        if srcPortH == -1
-            continue
-        end
-
-        % Delete original connection
-        delete_line(lh);
-
-        % Create wrapper subsystem block
-        wrapName = "Wrap_" + p;
-        wrapPath = mdl + "/" + wrapName;
-
-        % Create wrapper subsystem block
-        wrapName = "Wrap_" + p;
-        wrapPath = mdl + "/" + wrapName;
-        
-        add_block("simulink/Ports & Subsystems/Subsystem", wrapPath);
-        
-        % --- NEW: place wrapper near the SOURCE block (Constant)
-        srcBlkH   = get_param(srcPortH, "Parent");
-        srcBlk    = string(getfullname(srcBlkH));
-        srcPos    = get_param(srcBlk, "Position");      % [x1 y1 x2 y2]
-        
-        wrapW = 35;
-        wrapH = 25;
-        
-        gapX = 20;                                      % horizontal gap from source block
-        x1 = srcPos(3) + gapX;                           % just to the right of source block
-        yMid = round((srcPos(2) + srcPos(4))/2);         % vertical centre of source block
-        y1 = yMid - round(wrapH/2);
-        
-        set_param(wrapPath, "Position", [x1 y1 x1+wrapW y1+wrapH]);
+topBlocks = find_system(workingSS, "Type", "Block");
 
 
+ph = get_param(ConnectedSS, "PortHandles");
 
-        % Build contents inside wrapper (switch logic)
-        build_switch_inside_by_handles(wrapPath);
+%%
+gap = 30; % gap between source block and wrapper
+w = 30;
+h = 10;
 
-        % Get wrapper port handles
-        wrapPH = get_param(wrapPath, "PortHandles");
-        wrapIn  = wrapPH.Inport(1);
-        wrapOut = wrapPH.Outport(1);
+%push blocks forward
+offset = 50;
+Mux = workingSS + '/Mux';
+Out1 = workingSS + '/Out1';
 
-        % Reconnect using PORT HANDLES (no "Block/Port" strings)
-        add_line(mdl, srcPortH, wrapIn,  "autorouting", "on");
-        add_line(mdl, wrapOut, dstPortH, "autorouting", "on");
-    end
+blocks_to_shift = [ConnectedSS, Mux, Out1];
 
-   
+for i = 1:numel(blocks_to_shift)
+    pos = get_param(blocks_to_shift(i), "Position");
+    set_param(blocks_to_shift(i), "Position", ...
+        [pos(1)+offset pos(2) pos(3)+offset pos(4)]);
 end
 
-
-function build_switch_inside_by_handles(ssPath)
-
-    % Find the default Inport and Outport blocks that come with a new Subsystem
-    inBlks  = find_system(ssPath, "SearchDepth", 1, "BlockType", "Inport");
-    outBlks = find_system(ssPath, "SearchDepth", 1, "BlockType", "Outport");
-
-    if isempty(inBlks) || isempty(outBlks)
-        error("Subsystem %s does not have default Inport/Outport.", ssPath);
+%% 
+NoLines = 0;
+for i = 1:numel(ph.Inport)
+    line = get_param(ph.Inport(i), "Line");
+    if line == -1
+        continue
     end
 
-    inBlk  = inBlks{1};
-    outBlk = outBlks{1};
+    %No of lines
+    NoLines = NoLines + 1;
 
-    % Delete default direct line if it exists
-    try
-        delete_line(ssPath, "In1/1", "Out1/1");  % ok to keep this as a cleanup
-    catch
+    %Source
+    srcPH  = get_param(line, "SrcPortHandle");
+    srcBlk = string(get_param(srcPH, "Parent"));
+    srcPortNum = get_param(srcPH, "PortNumber");
+
+    %Destination
+    dstPH = get_param(line, "DstPortHandle");
+    dstBlk = string(get_param(dstPH(1), "Parent"));
+    dstPortNum = get_param(dstPH(1), "PortNumber");
+
+    
+    %delete line
+    delete_line(line);
+
+
+    src_block_pos = get_param(srcBlk, "Position"); % [x1 y1 x2 y2]
+    x1 = src_block_pos(3) + gap;
+    y1 = src_block_pos(2) + 5; % +5 to align with port connection
+    x2 = x1 + w;
+    y2 = y1 + h;
+
+    wrapPath = workingSS + "/Wrap_" + string(i);
+    
+    add_block("simulink/Ports & Subsystems/Subsystem", wrapPath, ...
+        "ShowName", "off", ...
+        "Position", [x1 y1 x2 y2]);
+    
+    wrapPH = get_param(wrapPath, "PortHandles");
+
+    %% --- create switch block inside subsystem
+    inBlkPath = wrapPath + '/In1';
+    outBlkPath = wrapPath + '/Out1';
+
+    % 1) Delete the default internal connection (In1 -> Out1) if it exists
+    inPH_int = get_param(inBlkPath, "PortHandles");
+    lh_int = get_param(inPH_int.Outport(1), "Line");
+    if lh_int ~= -1
+        delete_line(lh_int);
     end
 
-    % Add blocks (names here do not matter outside this subsystem)
-    c0 = ssPath + "/C0";
-    c1 = ssPath + "/C1";
-    sw = ssPath + "/SW";
+    % 2) Add blocks inside the wrapper
+    C0 = wrapPath + "/C_top";
+    C1 = wrapPath + "/C_bot";
+    SW   = wrapPath + "/SW";
+    
+    add_block("simulink/Sources/Constant", C0, ...
+        "Value", "5", ...
+        "Position", [30 20 90 40]);
+    
+    add_block("simulink/Sources/Constant", C1, ...
+        "Value", "1", ...
+        "Position", [30 90 90 110]);
+    
+    add_block("simulink/Signal Routing/Switch", SW, ...
+        "Threshold", "0.5", ...
+        "Criteria", "u2 >= Threshold", ...
+        "Position", [140 35 200 105]);
 
-    add_block("simulink/Sources/Constant", c0, "Value", "0");
-    add_block("simulink/Sources/Constant", c1, "Value", "1");
-    add_block("simulink/Signal Routing/Switch", sw, ...
-        "Criteria", "u2 > Threshold", ...
-        "Threshold", "0");
 
-    % Get PORT HANDLES
-    inPH  = get_param(inBlk, "PortHandles");
-    outPH = get_param(outBlk, "PortHandles");
-    c0PH  = get_param(c0, "PortHandles");
-    c1PH  = get_param(c1, "PortHandles");
-    swPH  = get_param(sw, "PortHandles");
+    %% --Outer System
+    add_line(workingSS, srcPH, wrapPH.Inport(1));
+    add_line(workingSS, wrapPH.Outport, dstPH);
 
-    % Connect using handles (no "Block/Port" strings)
-    % Switch has 3 inputs and 1 output:
-    % swPH.Inport(1) = u1, swPH.Inport(2) = u2, swPH.Inport(3) = u3
-    add_line(ssPath, c1PH.Outport(1), swPH.Inport(1), "autorouting", "on");  % true path data = 1
-    add_line(ssPath, inPH.Outport(1), swPH.Inport(2), "autorouting", "on");  % control = incoming signal
-    add_line(ssPath, c0PH.Outport(1), swPH.Inport(3), "autorouting", "on");  % false path data = 0
-    add_line(ssPath, swPH.Outport(1), outPH.Inport(1), "autorouting", "on");
 end
